@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>📧 Task Reminder App </title>
+  <style>
+    body { font-family: "Segoe UI", sans-serif; background: #f5f7fa; padding: 20px; }
+    .container { max-width: 900px; margin: 0 auto; }
+    h1 { text-align: center; color: #333; }
+    .card { background: #fff; padding: 18px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 12px; }
+    input, textarea, button, select { width: 100%; margin: 8px 0; padding: 10px; border-radius: 8px; border: 1px solid #ccc; font-size: 14px; box-sizing: border-box; }
+    .row { display:flex; gap:10px; }
+    .row > * { flex:1; }
+    button { background: #4CAF50; color: white; border: none; cursor: pointer; transition: 0.2s; padding: 10px 12px; }
+    button:hover { background: #43a047; }
+    .secondary { background: #e0e0e0; color: #222; }
+    #task-list { list-style: none; padding: 0; }
+    li { background: #fff; padding: 12px; margin-bottom: 8px; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,0.06); display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    li .meta { font-size: 13px; color:#555; }
+    li.completed { text-decoration: line-through; background: #e0e0e0; color: #555; }
+    .task-buttons button { width: auto; margin: 4px 6px 0 0; font-size: 13px; }
+    .small-msg { text-align:center; color: #1b5e20; margin-top:8px; }
+    .err-msg { text-align:center; color: #b71c1c; margin-top:8px; }
+    .auth-row { display:flex; gap:8px; justify-content:center; margin-bottom:8px; }
+    .flex-between { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .muted { color:#666; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📧 Task Reminder App </h1>
+
+    <!-- AUTH CARD -->
+    <div class="card" id="auth-card">
+      <div class="flex-between">
+        <div>
+          <strong id="auth-welcome">Not signed in</strong>
+          <div id="auth-sub" class="muted">Sign up or login to manage personal tasks</div>
+        </div>
+        <div id="auth-actions">
+          <!-- Buttons toggled by JS -->
+          <div class="auth-row" id="anon-buttons">
+            <button id="show-signup">Sign Up</button>
+            <button id="show-login" class="secondary">Login</button>
+          </div>
+          <div id="logged-buttons" style="display:none;">
+            <button id="logout-btn" class="secondary">Logout</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Signup Form -->
+      <form id="signup-form" style="display:none; margin-top:12px;">
+        <input type="text" id="signup-username" placeholder="Choose username" required>
+        <input type="email" id="signup-email" placeholder="Email" required>
+        <input type="password" id="signup-password" placeholder="Password" required>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="signup-submit">Create account</button>
+          <button type="button" id="signup-cancel" class="secondary">Cancel</button>
+        </div>
+        <div id="signup-msg" class="small-msg"></div>
+      </form>
+
+      <!-- Login Form -->
+      <form id="login-form" style="display:none; margin-top:12px;">
+        <input type="email" id="login-email" placeholder="Email" required>
+        <input type="password" id="login-password" placeholder="Password" required>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="login-submit">Login</button>
+          <button type="button" id="login-cancel" class="secondary">Cancel</button>
+        </div>
+        <div id="login-msg" class="err-msg"></div>
+      </form>
+    </div>
+
+    <!-- TASK FORM -->
+    <div class="card" id="task-card" aria-live="polite">
+      <form id="task-form" autocomplete="off">
+        <input type="hidden" id="task-id" value="">
+        <div class="row">
+          <input type="text" id="task-name" placeholder="Task name" required>
+          <input type="datetime-local" id="reminder-time" required>
+        </div>
+        <textarea id="task-desc" placeholder="Task description (optional)"></textarea>
+
+        <!-- Email will be auto-filled from logged-in user -->
+        <input type="email" id="user-email" placeholder="Your email" required readonly>
+
+        <div style="display:flex; gap:8px;">
+          <button type="submit" id="save-btn">Add Task</button>
+          <button type="button" id="clear-btn" class="secondary">Clear</button>
+        </div>
+        <div id="status" class="small-msg" aria-live="polite"></div>
+        <div id="err" class="err-msg" aria-live="assertive"></div>
+        <div class="muted">Note: Once task is completed click on the complete button.</div>
+      </form>
+    </div>
+
+    <!-- TASK LIST -->
+    <div class="card">
+      <h3>Your Tasks</h3>
+      <ul id="task-list" aria-live="polite"></ul>
+    </div>
+  </div>
+
+  <!-- EmailJS (keep IDs same as your original code) -->
+  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
+  <script>
+    // -------- CONFIG (kept same as original) ----------
+    const EMAILJS_USER_ID = "LQ44HEm709u966keV"; // same public key you used before
+    const EMAILJS_SERVICE_ID = "service_9w2shoc";
+    const EMAILJS_TEMPLATE_ID = "template_uuuhf3v";
+    // ----------------------------------------------------
+
+    // Initialize EmailJS with the same public key
+    try { emailjs.init(EMAILJS_USER_ID); } catch(e){ console.warn("EmailJS init failed:", e); }
+
+    // ----------------- Utilities -----------------
+    const $ = id => document.getElementById(id);
+    const statusEl = $('status');
+    const errEl = $('err');
+
+    function showStatus(msg){ statusEl.textContent = msg; errEl.textContent = ''; }
+    function showError(msg){ errEl.textContent = msg; statusEl.textContent = ''; }
+    function clearMessages(){ statusEl.textContent = ''; errEl.textContent = ''; }
+
+    // --------- Simple client-side hashed auth (DEMO ONLY) ----------
+    // Users stored in localStorage as array: { id, username, email, passwordHash }
+    function getUsers(){ return JSON.parse(localStorage.getItem('users') || '[]'); }
+    function saveUsers(users){ localStorage.setItem('users', JSON.stringify(users)); }
+
+    // hash password with SHA-256 using Web Crypto (returns hex)
+    async function hashPassword(password){
+      const enc = new TextEncoder();
+      const data = enc.encode(password);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+      // convert to hex
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map(b => b.toString(16).padStart(2,'0')).join('');
+    }
+
+    // Create user
+    async function signup(username, email, password){
+      const users = getUsers();
+      if (users.find(u => u.email.toLowerCase() === email.toLowerCase())) {
+        throw new Error('Email already registered.');
+      }
+      const passHash = await hashPassword(password);
+      const user = { id: 'u_' + Date.now() + '_' + Math.random().toString(36).slice(2,9), username, email, passwordHash: passHash };
+      users.push(user);
+      saveUsers(users);
+      return user;
+    }
+
+    // Authenticate
+    async function login(email, password){
+      const users = getUsers();
+      const user = users.find(u => u.email.toLowerCase() === email.toLowerCase());
+      if (!user) throw new Error('No user found with that email.');
+      const passHash = await hashPassword(password);
+      if (passHash !== user.passwordHash) throw new Error('Incorrect password.');
+      return user;
+    }
+
+    // Keep current logged-in user in localStorage key 'currentUserId'
+    function setCurrentUser(user){
+      localStorage.setItem('currentUserId', user ? user.id : '');
+      updateAuthUI();
+    }
+    function getCurrentUser(){
+      const id = localStorage.getItem('currentUserId') || '';
+      if (!id) return null;
+      const users = getUsers();
+      return users.find(u => u.id === id) || null;
+    }
+
+    // ----------------- Task logic (per-user) -----------------
+    // tasks: array in localStorage; each task: { id, ownerId, name, desc, reminder (ISO), email, completed }
+    function getAllTasks(){ return JSON.parse(localStorage.getItem('tasks') || '[]'); }
+    function saveAllTasks(tasks){ localStorage.setItem('tasks', JSON.stringify(tasks)); }
+
+    let tasks = getAllTasks(); // in-memory copy
+    const timeouts = new Map(); // map taskId -> timeoutId
+
+    function makeId(){ return 't_' + Date.now() + '_' + Math.random().toString(36).slice(2,9); }
+
+    function createTextElement(tag, text, classes){
+      const el = document.createElement(tag);
+      if (classes) el.className = classes;
+      el.appendChild(document.createTextNode(text));
+      return el;
+    }
+
+    // Render tasks for current user only
+    function renderTasks(){
+      const list = $('task-list');
+      list.innerHTML = '';
+      const user = getCurrentUser();
+      if (!user){
+        const p = document.createElement('p'); p.textContent = 'Please sign in to see your tasks.'; p.style.textAlign='center';
+        list.appendChild(p); return;
+      }
+      const userTasks = tasks.filter(t => t.ownerId === user.id);
+      if (userTasks.length === 0){
+        const p = document.createElement('p'); p.textContent = 'No tasks yet.'; p.style.textAlign='center';
+        list.appendChild(p); return;
+      }
+      userTasks.sort((a,b) => new Date(a.reminder) - new Date(b.reminder));
+      userTasks.forEach(task => {
+        const li = document.createElement('li');
+        if (task.completed) li.classList.add('completed');
+
+        const left = document.createElement('div'); left.style.flex='1';
+        left.appendChild(createTextElement('div', task.name, ''));
+        if (task.desc) left.appendChild(createTextElement('div', task.desc, 'meta'));
+        left.appendChild(createTextElement('div', 'Reminder: ' + new Date(task.reminder).toLocaleString(), 'meta'));
+        left.appendChild(createTextElement('div', 'Email: ' + task.email, 'meta'));
+
+        const btns = document.createElement('div'); btns.className='task-buttons';
+
+        const completeBtn = document.createElement('button');
+        completeBtn.type='button';
+        completeBtn.textContent = task.completed ? 'Undo' : 'Complete';
+        completeBtn.onclick = () => toggleComplete(task.id);
+
+        const editBtn = document.createElement('button');
+        editBtn.type='button';
+        editBtn.textContent = 'Edit';
+        editBtn.style.background='#1976d2';
+        editBtn.onclick = () => populateFormForEdit(task.id);
+
+        const delBtn = document.createElement('button');
+        delBtn.type='button';
+        delBtn.textContent = 'Delete';
+        delBtn.style.background='#c62828';
+        delBtn.onclick = () => deleteTask(task.id);
+
+        btns.appendChild(completeBtn);
+        btns.appendChild(editBtn);
+        btns.appendChild(delBtn);
+
+        li.appendChild(left);
+        li.appendChild(btns);
+        list.appendChild(li);
+      });
+    }
+
+    function saveTasksToStorage(){
+      saveAllTasks(tasks);
+    }
+
+    function validateInput(name, email, reminderIso){
+      if (!name || !email || !reminderIso) return "All fields (name, email, reminder) are required.";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address.";
+      const remTime = new Date(reminderIso).getTime();
+      if (isNaN(remTime)) return "Enter a valid reminder datetime.";
+      return null;
+    }
+
+    // ----- Form handling -----
+    $('task-form').addEventListener('submit', e => {
+      e.preventDefault();
+      clearMessages();
+      const currentUser = getCurrentUser();
+      if (!currentUser) { showError('You must be logged in to add tasks.'); return; }
+
+      const id = $('task-id').value || makeId();
+      const name = $('task-name').value.trim();
+      const desc = $('task-desc').value.trim();
+      const reminder = $('reminder-time').value;
+      const email = $('user-email').value.trim();
+      const err = validateInput(name, email, reminder);
+      if (err) { showError(err); return; }
+
+      const existingIndex = tasks.findIndex(t => t.id === id && t.ownerId === currentUser.id);
+      const taskObj = { id, ownerId: currentUser.id, name, desc, reminder: new Date(reminder).toISOString(), email, completed: false };
+
+      if (existingIndex >= 0) {
+        tasks[existingIndex] = { ...tasks[existingIndex], ...taskObj }; showStatus('Task updated.');
+      } else {
+        tasks.push(taskObj); showStatus('Task added.');
+      }
+      saveTasksToStorage();
+      scheduleEmailForTask(taskObj);
+      renderTasks();
+      $('task-form').reset();
+      $('task-id').value = '';
+    });
+
+    $('clear-btn').addEventListener('click', () => {
+      $('task-form').reset(); $('task-id').value = ''; clearMessages();
+    });
+
+    function toggleComplete(id){
+      const i = tasks.findIndex(t => t.id === id);
+      if (i<0) return;
+      tasks[i].completed = !tasks[i].completed;
+      saveTasksToStorage();
+      if (tasks[i].completed && timeouts.has(id)){ clearTimeout(timeouts.get(id)); timeouts.delete(id); }
+      else if (!tasks[i].completed) scheduleEmailForTask(tasks[i]);
+      renderTasks();
+    }
+
+    function deleteTask(id){
+      const i = tasks.findIndex(t => t.id === id);
+      if (i<0) return;
+      if (timeouts.has(id)){ clearTimeout(timeouts.get(id)); timeouts.delete(id); }
+      tasks.splice(i,1);
+      saveTasksToStorage();
+      renderTasks();
+      showStatus('Task deleted.');
+    }
+
+    function populateFormForEdit(id){
+      const t = tasks.find(x => x.id === id);
+      if (!t) return;
+      const currentUser = getCurrentUser();
+      if (!currentUser || t.ownerId !== currentUser.id) { showError('Permission denied.'); return; }
+      $('task-id').value = t.id;
+      $('task-name').value = t.name;
+      $('task-desc').value = t.desc || '';
+      const dtlocal = new Date(t.reminder);
+      const tzOffset = dtlocal.getTimezoneOffset() * 60000;
+      const localISO = new Date(dtlocal - tzOffset).toISOString().slice(0,16);
+      $('reminder-time').value = localISO;
+      $('user-email').value = t.email;
+      $('save-btn').textContent = 'Update Task';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ----- Email sending -----
+    async function sendEmailReminder(taskId){
+      try {
+        const currentTasks = JSON.parse(localStorage.getItem('tasks') || '[]');
+        const task = currentTasks.find(t => t.id === taskId);
+        if (!task) { console.info('Task not found (maybe deleted):', taskId); return; }
+        if (task.completed) { console.info('Task already completed, skipping reminder:', taskId); return; }
+
+        const params = {
+          to_email: task.email,
+          task_name: task.name,
+          task_desc: task.desc || '(no description)',
+          reminder_time: new Date(task.reminder).toLocaleString()
+        };
+
+        // If EmailJS key is missing, log for dev. Otherwise send.
+        if (!EMAILJS_USER_ID || EMAILJS_USER_ID === "") {
+          console.log('(DEV) Would send email with params:', params);
+          showStatus(`(DEV) Reminder ready for ${task.email} (check console).`);
+          return;
+        }
+
+        await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, params);
+        console.log('Reminder email sent to:', task.email);
+        showStatus(`✅ Email sent to ${task.email}`);
+      } catch (err) {
+        console.error('Failed to send email reminder:', err);
+        showError('Failed to send email reminder (check console).');
+      }
+    }
+
+    function scheduleEmailForTask(task){
+      if (timeouts.has(task.id)){ clearTimeout(timeouts.get(task.id)); timeouts.delete(task.id); }
+      const now = Date.now();
+      const rem = new Date(task.reminder).getTime();
+      const delay = rem - now;
+      if (delay <= 0) {
+        setTimeout(() => sendEmailReminder(task.id), 100);
+      } else {
+        const to = setTimeout(() => { sendEmailReminder(task.id); timeouts.delete(task.id); }, delay);
+        timeouts.set(task.id, to);
+      }
+    }
+
+    function scheduleAll(){
+      for (const t of timeouts.values()) clearTimeout(t);
+      timeouts.clear();
+      tasks.forEach(scheduleEmailForTask);
+    }
+
+    // ----------------- Auth UI wiring -----------------
+    function updateAuthUI(){
+      const user = getCurrentUser();
+      if (user){
+        $('auth-welcome').textContent = `Signed in: ${user.username} (${user.email})`;
+        $('auth-sub').textContent = 'You can now manage your personal tasks.';
+        $('anon-buttons').style.display = 'none';
+        $('logged-buttons').style.display = 'block';
+        $('signup-form').style.display = 'none';
+        $('login-form').style.display = 'none';
+        $('task-card').style.display = 'block';
+        $('user-email').value = user.email; $('user-email').readOnly = true;
+      } else {
+        $('auth-welcome').textContent = 'Not signed in';
+        $('auth-sub').textContent = 'Sign up or login to manage personal tasks';
+        $('anon-buttons').style.display = 'flex';
+        $('logged-buttons').style.display = 'none';
+        $('signup-form').style.display = 'none';
+        $('login-form').style.display = 'none';
+        $('task-card').style.display = 'block';
+        $('user-email').value = '';
+        $('user-email').readOnly = false;
+      }
+      renderTasks();
+    }
+
+    // Show/hide forms
+    $('show-signup').addEventListener('click', () => {
+      $('signup-form').style.display = 'block'; $('login-form').style.display = 'none';
+      $('signup-msg').textContent = ''; $('login-msg').textContent = '';
+    });
+    $('show-login').addEventListener('click', () => {
+      $('login-form').style.display = 'block'; $('signup-form').style.display = 'none';
+      $('login-msg').textContent = ''; $('signup-msg').textContent = '';
+    });
+    $('signup-cancel').addEventListener('click', ()=> { $('signup-form').style.display='none'; });
+    $('login-cancel').addEventListener('click', ()=> { $('login-form').style.display='none'; });
+
+    // Signup flow
+    $('signup-submit').addEventListener('click', async () => {
+      $('signup-msg').textContent = ''; try {
+        const username = $('signup-username').value.trim(); const email = $('signup-email').value.trim(); const pw = $('signup-password').value;
+        if (!username || !email || !pw) { $('signup-msg').textContent = 'All fields are required.'; return; }
+        const newUser = await signup(username, email, pw);
+        setCurrentUser(newUser);
+        $('signup-form').reset(); $('signup-form').style.display='none';
+        $('signup-msg').textContent = 'Account created. Signed in.';
+      } catch (err) { $('signup-msg').textContent = err.message || 'Signup failed.'; }
+    });
+
+    // Login flow
+    $('login-submit').addEventListener('click', async () => {
+      $('login-msg').textContent = ''; try {
+        const email = $('login-email').value.trim(); const pw = $('login-password').value;
+        if (!email || !pw) { $('login-msg').textContent = 'Enter email and password.'; return; }
+        const user = await login(email, pw);
+        setCurrentUser(user);
+        $('login-form').reset(); $('login-form').style.display='none';
+        $('login-msg').textContent = '';
+        showStatus('Logged in successfully.');
+      } catch (err) { $('login-msg').textContent = err.message || 'Login failed.'; }
+    });
+
+    // Logout
+    $('logout-btn').addEventListener('click', () => {
+      setCurrentUser(null);
+      // Clear any timeouts for tasks of previous user
+      for (const [taskId, to] of timeouts.entries()) { clearTimeout(to); }
+      timeouts.clear();
+      showStatus('Logged out.');
+    });
+
+    // On load: initialize
+    (function init(){
+      tasks = getAllTasks();
+      updateAuthUI();
+      scheduleAll();
+      // focus
+      window.addEventListener('load', () => { $('task-name').focus(); });
+      // Expose for debugging
+      window._app = { getUsers, getAllTasks, scheduleAll, tasks, timeouts };
+    })();
+
+    // IMPORTANT final notes:
+    // - This is a demo auth implementation only. Do NOT use localStorage auth in production.
+    // - For production: server-side user management (bcrypt/argon2), JWT/sessions, secure DB, and server-side scheduler are required.
+    // - EmailJS public key is okay for quick demos; keep production secrets in server env variables.
+  </script>
+</body>
+</html>
